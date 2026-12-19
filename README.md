@@ -11,7 +11,9 @@ For those who come after, with your friends!
 
 ### Playing with friends remotely
 
-Steam only offers "Remote Play-Together" for games that have built-in coop support, but you can use [RemotePlayWhatever](https://github.com/m4dEngi/RemotePlayWhatever) as a workaround. 
+The optional [Remote Play companion](RemotePlay/README.md) lets one Windows host run the mod while up to two friends join in their browsers. The host shares the game window and each guest gets a separate Xbox controller slot. Only the host needs the game and the mod.
+
+You can still use [RemotePlayWhatever](https://github.com/m4dEngi/RemotePlayWhatever) for Steam Remote Play Together.
 
 ## Installation
 
@@ -39,4 +41,4 @@ The mod is still in the very early stages, if you experience any issues, please 
   ```
 - Start Unreal Engine 5.4 and open `./Sandfall/Sandfall.uproject`
 - Package the project with the Shipping configuration under the `./Sandfall` directory (Such that `./Sandfall/Windows/Sandfall/Sandfall.exe` is created)
-- Build the mod using `dotnet run --project Expedition33Coop.csproj` (DotNet SDK 9 is required)
+- Build the mod using `dotnet run --project Expedition33Coop.csproj` (.NET SDK 10 is required)

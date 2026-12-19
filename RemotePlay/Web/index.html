@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="data:,">
+  <title>Expedition 33 · Remote co-op</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/play.js"></script>
+</head>
+<body>
+  <main>
+    <header><span class="mark">33</span> Expedition 33 <span class="rule"></span> Remote co-op</header>
+    <div class="layout">
+      <section class="stage">
+        <div class="screen">
+          <div class="crest" aria-hidden="true">33</div>
+          <video id="feed" autoplay muted playsinline disablepictureinpicture hidden></video>
+        </div>
+        <div class="toolbar">
+          <span id="status" role="status">Waiting for an invitation</span>
+          <div id="playback" hidden>
+            <button id="sound">Unmute</button>
+            <button id="full">Full screen</button>
+          </div>
+        </div>
+        <div id="stats"></div>
+      </section>
+      <aside>
+        <p class="kicker" id="role">Session access</p>
+        <h1 id="title">Open your link</h1>
+        <p id="hint">Use the private host link from the console or ask your host for a player invitation.</p>
+        <div id="settings" hidden>
+          <label for="quality">Video per player</label>
+          <select id="quality">
+            <option value="5">720p · 60 fps · 5 Mbps</option>
+            <option value="10">1080p · 60 fps · 10 Mbps</option>
+            <option value="2.5">720p · 30 fps · 2.5 Mbps</option>
+          </select>
+        </div>
+        <button id="action" hidden></button>
+        <section id="seats" hidden>
+          <div class="seat"><div>Player 2<small id="state2">Offline</small></div><button id="copy2" disabled>Copy invite</button></div>
+          <div class="seat"><div>Player 3<small id="state3">Offline</small></div><button id="copy3" disabled>Copy invite</button></div>
+          <p id="access"></p>
+        </section>
+        <div id="pad" hidden>Connect a controller and press a button.</div>
+        <p id="error" role="alert"></p>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "name": "remote-play-tests",
+  "private": true,
+  "scripts": {
+    "test": "node --test --test-concurrency=1 *.test.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1",
+    "ws": "8.23.4"
+  }
+}
