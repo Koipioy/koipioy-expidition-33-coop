@@ -1,5 +1,11 @@
 name: Package Remote Play
 on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing Remote Play version tag with a draft release
+        required: true
+        type: string
   push:
     tags: ['remoteplay-v*']
 
@@ -10,9 +16,16 @@ jobs:
   windows-host:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
+      - name: Check version tag
+        shell: bash
+        run: |
+          [[ "$RELEASE_TAG" =~ ^remoteplay-v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
           persist-credentials: false
       - uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d # v5.0.0
         with:
@@ -21,8 +34,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#remoteplay-v}"
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
+          version="${RELEASE_TAG#remoteplay-v}"
           dotnet publish RemotePlay/RemotePlay.csproj -c Release -r win-x64 --self-contained true \
             -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version="$version" -o dist
           mkdir -p dist/licenses
@@ -43,5 +55,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true
-          gh release upload "$GITHUB_REF_NAME" dist/*.zip dist/*.zip.sha256
+          test "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = true
+          gh release upload "$RELEASE_TAG" dist/*.zip dist/*.zip.sha256
