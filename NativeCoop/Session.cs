@@ -1,13 +1,38 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using RemotePlay;
 
 namespace NativeCoop;
 
 internal interface IGame
 {
-    // Null whenever the window, user consent, controller or bridge is missing.
+    // Live play also requires the game window and both controllers.
     (State? State, PadState Pad) Capture(long now);
     void Apply(PadState pad, State? correction);
+}
+
+// A pair can verify game state on a real link before installing virtual controllers.
+// Keep the read-only path separate from WindowsGame, including during negotiation.
+internal sealed class ComparisonGame(Bridge bridge) : IGame
+{
+    public static byte[] BuildId(byte[] build) => SHA256.HashData((byte[])[.. "compare"u8, .. build]);
+
+    public (State?, PadState) Capture(long now) => (bridge.Read(now), default);
+    public void Apply(PadState pad, State? correction) { }
+
+    public string Status(long now) => bridge.Status(now);
+
+    public static string Compare(State local, State peer)
+    {
+        if (local.Position is { } a && peer.Position is { } b)
+        {
+            double distance = Math.Sqrt(a.Zip(b, (x, y) => (x-y)*(x-y)).Sum()) / 100;
+            return $"Compared  {local.Context}  {distance:F2} m apart";
+        }
+        var action = local.Action!;
+        int differences = local.Text.Split(' ').Skip(4).Zip(peer.Text.Split(' ').Skip(4)).Count(p => p.First != p.Second);
+        return $"Compared  turn {local.Context.Split(' ')[2]}  {action.Owner}  {action.Phase}  {action.Skill}  hit {action.Effect}  differing stat rows {differences}";
+    }
 }
 
 internal sealed class Prediction
@@ -50,7 +75,9 @@ internal sealed class Prediction
 
 internal sealed class Session(bool host, IGame game, Action<string> log)
 {
+    readonly bool compare = game is ComparisonGame;
     readonly Lock gate = new();
+    readonly CombatInput combat = new();
     Prediction prediction = new();
     Packet? remote;
     long received, lastCapture, lastStatus;
@@ -74,27 +101,42 @@ internal sealed class Session(bool host, IGame game, Action<string> log)
                 lastCapture = now;
             }
             string reason;
+            bool synchronized = false, sampling = false;
+            PadState input = default;
             if (remote == null || remote.Echo == 0) reason = "Waiting for peer";
             else if (now - received > 250 || now - remote.Echo > 500) reason = "Link stalled";
-            else if (local.State == null) reason = "Local standby. Check F8, game focus, pad and UE4SS.log";
+            else if (local.State == null) reason = game is ComparisonGame check
+                ? check.Status(now) : "Local standby. Check F8, game focus, pad and UE4SS.log";
             else if (remote.State == null) reason = "Peer in standby";
-            else if (!local.State.Matches(remote.State)) reason = "Paused. Check map, position, party, turn and KOs";
-            else reason = "Live";
+            else
+            {
+                sampling = !compare;
+                if (sampling) input = combat.Sample(now, local.State, remote.State, remote.Pad);
+                synchronized = local.State.Matches(remote.State);
+                reason = synchronized ? "Live" : "Paused. " + local.State.Difference(remote.State);
+            }
 
-            if (reason == "Live")
+            if (synchronized && !compare)
             {
                 var peer = remote!;
                 var target = host ? null : prediction.Ahead(peer.State!, peer.Tick, received-peer.Echo);
-                game.Apply(peer.Pad, target);
+                game.Apply(input, target);
             }
-            else
+            else if (!compare)
             {
                 if (status == "Live") prediction = new();
+                if (!sampling) combat.Reset();
                 game.Apply(default, null);
             }
-            if (reason != status || (reason == "Live" && now - lastStatus > 5000))
+            if (reason != status || (reason == "Live" && now - lastStatus > (compare ? 1000 : 5000)))
             {
-                log(reason == "Live" ? $"Live  {local.State!.Context}  RTT ~{received-remote!.Echo} ms" : reason);
+                if (reason == "Live")
+                {
+                    var message = compare
+                        ? ComparisonGame.Compare(local.State!, remote!.State!) : $"Live  {local.State!.Context}";
+                    log($"{message}  RTT ~{received-remote!.Echo} ms");
+                }
+                else log(reason);
                 status = reason;
                 lastStatus = now;
             }

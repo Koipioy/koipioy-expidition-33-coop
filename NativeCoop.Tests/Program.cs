@@ -18,22 +18,22 @@ void Bad(Action fn, string name)
     throw new Exception("Unexpected success: " + name);
 }
 static State World(int x) => State.Parse($"Lumiere W Verso_C {x} 0 0 0 45 0 0 46");
-var fight = State.Parse("Arena B 4 Goblu_C.0:530.5:0:0:4.25 Lune_C.2:120:4.5:1:50");
-var drift = State.Parse("Arena B 4 Goblu_C.0:501:0:0:3.75 Lune_C.2:90:3:1:50");
-var other = State.Parse("Arena B 4 Goblu_C.0:501:0:1:4 Lune_C.2:90:3:0:50");
+var fight = State.Parse("Arena B 4 choose:Lune_C.2:-:0 Goblu_C.0:530.5:0:0:4.25 Lune_C.2:120:4.5:1:50");
+var drift = State.Parse("Arena B 4 choose:Lune_C.2:-:0 Goblu_C.0:501:0:0:3.75 Lune_C.2:90:3:1:50");
+var other = State.Parse("Arena B 4 act:Goblu_C.0:Smash:1 Goblu_C.0:501:0:1:4 Lune_C.2:90:3:0:50");
 Check(World(0).Matches(World(100)), "small position drift allowed");
 Check(!World(0).Matches(World(2501)), "large displacement stops sync");
 Check(!World(0).Matches(State.Parse("Other W Verso_C 0 0 0 0 45 0 0 46")), "map mismatch");
 Check(!World(0).Matches(fight), "different phases");
 Check(fight.Matches(drift) && !fight.Matches(other), "match actor IDs and turn, reconcile HP and AP");
-Check(!fight.Matches(State.Parse("Arena B 4 Goblu_C.0:0:0:0:4 Lune_C.2:90:3:1:50")), "KO mismatch");
+Check(!fight.Matches(State.Parse("Arena B 4 choose:Lune_C.2:-:0 Goblu_C.0:0:0:0:4 Lune_C.2:90:3:1:50")), "KO mismatch");
 Check(!fight.Matches(State.Parse(fight.Text.Replace("B 4", "B 6"))), "turn count mismatch");
-Bad(() => State.Parse("Arena B 4 Goblu_C.0:1:2:0:0 Goblu_C.0:2:1:0:0"), "duplicate slot");
+Bad(() => State.Parse("Arena B 4 act:Goblu_C.0:Smash:1 Goblu_C.0:1:2:0:0 Goblu_C.0:2:1:0:0"), "duplicate slot");
 Bad(() => State.Parse("World W Pawn NaN 1 2 3 4 5 6 7"), "invalid coordinates");
-Bad(() => State.Parse("Arena B 1 None:-1:4:1:0"), "invalid HP");
-Bad(() => State.Parse("Arena B 1 None:1:4:1:NaN"), "invalid initiative");
-Bad(() => State.Parse("Arena B 1 bad;input:1:4:0:0"), "unsupported ID");
-Bad(() => Invite.Parse("e33-v1/8.8.8.8:3334/" + new string('a', 64) + "/" + new string('b', 64)), "public endpoint denied");
+Bad(() => State.Parse("Arena B 1 act:None:Test:0 None:-1:4:1:0"), "invalid HP");
+Bad(() => State.Parse("Arena B 1 act:None:Test:0 None:1:4:1:NaN"), "invalid initiative");
+Bad(() => State.Parse("Arena B 1 act:Invalid:Test:0 bad;input:1:4:0:0"), "unsupported ID");
+Bad(() => Invite.Parse("e33-v2/8.8.8.8:3334/" + new string('a', 64) + "/" + new string('b', 64)), "public endpoint denied");
 Bad(() => new Server(new(IPAddress.Any, 3334)), "wildcard listener denied");
 var predictor = new Prediction();
 predictor.Ahead(World(0), 100, 100);
@@ -42,6 +42,42 @@ Check(predictor.Ahead(World(100), 200, 400).Position![0] == 175, "bound predicti
 Check(predictor.Ahead(World(500), 250, 40).Position![0] == 500, "do not extrapolate teleports");
 var p1 = new PadState(0x1000, 1, 2, 13, -30, short.MinValue, short.MaxValue);
 var p2 = new PadState(0x0010, 60, 20, -120, 50, 1, -1);
+var secondHit = State.Parse(other.Text.Replace("Smash:1", "Smash:2"));
+var differentSkill = State.Parse(other.Text.Replace("Smash", "Slam"));
+var noOwner = State.Parse(other.Text.Replace("act:Goblu_C.0:Smash:1", "wait:-:-:0"));
+Check(!other.Matches(secondHit) && other.Difference(secondHit).Contains("hit"), "separate hits within a single turn");
+Check(!other.Matches(differentSkill) && other.Difference(differentSkill).Contains("skills"), "different skills cannot reconcile");
+Check(!noOwner.Matches(noOwner), "no input or correction between turns");
+Bad(() => State.Parse(other.Text.Replace("act:Goblu_C.0:", "act:Missing:")), "owner must be in the roster");
+Bad(() => State.Parse(other.Text.Replace("act:", "choose:")), "choosing a skill has no hit number");
+Bad(() => Invite.Parse("e33-v1/127.0.0.1:3334/" + new string('a', 64) + "/" + new string('b', 64)), "incompatible session format");
+
+var timing = new CombatInput();
+var tap = new PadState(0x0200, 0, 0, 0, 0, 0, 0);
+timing.Sample(100, other, other, default);
+Check(timing.Sample(110, other, secondHit, tap) == default, "one-hit lead buffers a defensive tap");
+Check(timing.Sample(115, other, secondHit, default) == default, "press and release wait for the local hit");
+Check(timing.Sample(180, secondHit, secondHit, default) == tap, "matched hit delivers the deferred tap");
+Check(timing.Sample(203, secondHit, secondHit, default) == tap &&
+    timing.Sample(204, secondHit, secondHit, default) == default, "tap remains visible for 24 ms then clears");
+Check(timing.Sample(212, secondHit, secondHit, default) == default, "no duplicate tap on repeated state");
+timing.Sample(300, other, other, default);
+timing.Sample(310, other, secondHit, tap);
+timing.Sample(320, other, secondHit, default);
+Check(timing.Sample(431, secondHit, secondHit, default) == default, "drop a tap older than 120 ms");
+timing.Sample(500, other, other, default);
+timing.Sample(510, other, secondHit, p2);
+Check(timing.Sample(540, secondHit, secondHit, default) == default, "never defer START or sticks");
+timing.Sample(600, other, other, default);
+timing.Sample(610, other, secondHit, tap);
+timing.Sample(620, other, differentSkill, default);
+Check(timing.Sample(630, secondHit, secondHit, default) == default, "discard buffered input on skill change");
+Check(timing.Sample(700, other, other, tap) == tap && timing.Sample(701, other, other, default) == tap,
+    "preserve a press and release arriving in one network burst");
+Check(timing.Sample(702, fight, fight, default) == default, "do not hold defensive buttons into a menu");
+Check(timing.Sample(710, World(0), World(0), tap) == tap &&
+    timing.Sample(711, World(0), World(0), default) == default, "exploration input is never stretched");
+
 var encoded = new Packet(210, 54, p1, fight).Encode();
 var decoded = await Packet.Read(new MemoryStream(encoded), default);
 Check(decoded.Pad == p1 && decoded.Tick == 210 && decoded.Echo == 54 && decoded.State == fight, "wire round trip");
@@ -61,6 +97,19 @@ Check(fake.Output == default && fake.Update == null, "turn mismatch neutralizes 
 Bad(() => guest.Step(1310, new(2, 960, p1, fight)), "duplicate packet rejected");
 guest.Step(1510, new(3, 980, p1, fight));
 Check(fake.Output == default, "old queued input rejected by RTT limit");
+fake.Scene = other;
+guest.Step(1600, new(4, 1570, default, other));
+guest.Step(1610, new(5, 1580, tap, secondHit));
+Check(fake.Update == null && fake.Output == default, "host result is withheld until the guest reaches the hit");
+guest.Step(1620, new(6, 1590, default, secondHit));
+fake.Scene = secondHit;
+guest.Step(1650);
+Check(fake.Update == secondHit && fake.Output == tap, "matching hit resumes input and host corrections");
+fake.Scene = null;
+guest.Step(1660);
+fake.Scene = secondHit;
+guest.Step(1670);
+Check(fake.Output == default, "focus loss discards an active pulse");
 
 var scratch = Path.Combine(AppContext.BaseDirectory, $"test-{Guid.NewGuid():N}");
 Directory.CreateDirectory(scratch);
@@ -70,14 +119,39 @@ Write($"9 {fight.Text} 9\n");
 Check(box.Read(1000) == null && box.Read(1020) == null, "no stale data on startup");
 Write($"10 {fight.Text} 10\n");
 Check(box.Read(1050) == fight, "advancing bridge heartbeat");
+Check(box.Status(1050).Contains("turn 4") && box.Frame == 10, "observer reports active turn and sample number");
+Check(!File.Exists(Path.Combine(scratch, "target.txt")), "reading state produces no corrections");
 box.Correct(drift);
 Check(File.ReadAllText(Path.Combine(scratch, "target.txt")).EndsWith($" 10 {drift.Text}\n"), "correction tied to local frame");
 Write($"11 {drift.Text} 1");
 Check(box.Read(1080) == fight && box.Read(1301) == null, "partial write ignored and last state expires");
 Write("12 idle 12\n");
 Check(box.Read(1310) == null, "standby disarms");
+Check(box.Status(2300).StartsWith("Standby") && box.Status(4850).StartsWith("No fresh"), "distinguish idle heartbeat from a stopped bridge");
+Write("13 Arena B 4 Broken 13\n");
+Check(box.Read(1360) == null && box.Status(1360).StartsWith("Invalid"), "malformed combat state is visible in observer");
+Write($"14 {secondHit.Text} 14\n");
+Check(box.Read(1410) == secondHit && box.Status(1410).Contains("Smash  hit 2"), "observer recovers on a valid action");
+Write("15 idle Lune_C invalid IsTurnActive (nil) 15\n");
+Check(box.Read(1460) == null && box.Status(1460).Contains("IsTurnActive"), "armed bridge reports the specific field that stopped capture");
+Write("16 idle 16\n");
+Check(box.Read(1510) == null && box.Status(1510).StartsWith("Standby"), "disarm clears the last pause reason");
 File.Delete(Path.Combine(scratch, "state.txt"));
 File.Delete(Path.Combine(scratch, "target.txt"));
+var passive = new ComparisonGame(box);
+var messages = new List<string>();
+var comparison = new Session(false, passive, messages.Add);
+Write($"17 {drift.Text} 17\n");
+comparison.Step(1550, new(1, 1510, p1, fight));
+Check(messages.Last().Contains("differing stat rows 2") && passive.Capture(1550).Item2 == default,
+    "read-only session compares combat without sending input");
+Write($"18 {World(100).Text} 18\n");
+comparison.Step(1600, new(2, 1550, p2, State.Parse(fight.Text.Replace("Arena", "Lumiere"))));
+Check(messages.Last().Contains("one PC is in battle"), "read-only session reports a transition mismatch");
+comparison.Step(1610, new(3, 1560, p2, World(0)));
+Check(messages.Last().Contains("m apart") && !File.Exists(Path.Combine(scratch, "target.txt")),
+    "read-only session measures distance without applying any correction");
+File.Delete(Path.Combine(scratch, "state.txt"));
 Directory.Delete(scratch);
 
 var lua = new Script();
@@ -89,11 +163,12 @@ lua.Globals["world"] = World(50).Text;
 lua.DoString("""
     local boss={hp=501,ap=0,turn=0,initiative=3.75,stats={}}
     local hero={hp=90,ap=3,turn=1,initiative=50,stats={}}
-    local f={map='Arena', mode='B', round=4, actors={['Lune_C.2']=hero,['Goblu_C.0']=boss}}
-    assert(sync.packet(f)=='Arena B 4 Goblu_C.0:501.000000:0.000000:0:3.750000 Lune_C.2:90.000000:3.000000:1:50.000000')
+    local f={map='Arena', mode='B', round=4, action='choose:Lune_C.2:-:0', actors={['Lune_C.2']=hero,['Goblu_C.0']=boss}}
+    assert(sync.packet(f)=='Arena B 4 choose:Lune_C.2:-:0 Goblu_C.0:501.000000:0.000000:0:3.750000 Lune_C.2:90.000000:3.000000:1:50.000000')
     assert(not sync.correct(f,other))
-    assert(not sync.correct(f,'Arena B 4 Goblu_C.0:530:0:0:4 Lune_C.2:0:4:1:50'))
-    assert(not sync.correct(f,'Arena B 4 Goblu_C.0:530:0:0:4'))
+    assert(not sync.correct(f,'Arena B 4 act:Lune_C.2:Ice:2 Goblu_C.0:530:0:0:4 Lune_C.2:100:4:1:50'))
+    assert(not sync.correct(f,'Arena B 4 choose:Lune_C.2:-:0 Goblu_C.0:530:0:0:4 Lune_C.2:0:4:1:50'))
+    assert(not sync.correct(f,'Arena B 4 choose:Lune_C.2:-:0 Goblu_C.0:530:0:0:4'))
     assert(not boss.stats.CurrentHP)
     assert(sync.correct(f,battle))
     assert(boss.stats.CurrentHP==530.5 and hero.stats.CurrentHP==120 and hero.stats.CurrentAP==4.5)
@@ -122,7 +197,7 @@ foreach (var role in new[] { "host", "join" })
         tick()
         keys[8]()
         tick()
-        assert(line=="2 idle 2\n")
+        assert(line:find("2 idle waiting for world"))
         pc.class="BP_jRPG_Controller_World_C"
         tick()
         target="1000 3 Lumiere W Verso_C.Verso 200 1 1 0 20 0 0 46\n"
@@ -138,18 +213,51 @@ foreach (var role in new[] { "host", "join" })
     vm.DoString("""
         pc.fight=true
         tick()
-        target="1000 5 Lumiere B 4 Lune_C.1.Lune:81.25:4.5:1:42\n"
+        target="1000 5 Lumiere B 4 choose:Lune_C.1.Lune:-:0 Lune_C.1.Lune:81.25:4.5:1:42\n"
         tick()
         assert(stats.CurrentHP==(role=="join" and 81.25 or 71.25))
-        target="1000 5 Lumiere B 4 Lune_C.1.Lune:200:0:1:0\n"
+        target="1000 5 Lumiere B 4 choose:Lune_C.1.Lune:-:0 Lune_C.1.Lune:200:0:1:0\n"
         tick()
         assert(stats.CurrentHP~=200)
-        target="900 7 Lumiere B 4 Lune_C.1.Lune:200:0:1:0\n"
+        target="900 7 Lumiere B 4 choose:Lune_C.1.Lune:-:0 Lune_C.1.Lune:200:0:1:0\n"
         tick()
         assert(stats.CurrentHP~=200)
         """);
     Check(Snapshot().Context == "Lumiere B 4 Lune_C.1.Lune:alive:1", $"{role} Lua battle capture, stale correction and replay guards");
-    vm.DoString("keys[8]() assert(line=='9 idle 9\\n')");
+    vm.DoString("""
+        pc.AC_jRPG_BattleManager.CurrentTurn_CanChooseAction=false
+        actor.CurrentActionEffectNumber=2
+        actor.CurrentBattleSkill=object(43,'Lightning_C_214754510')
+        target="1000 8 Lumiere B 4 act:Lune_C.1.Lune:Lightning_C:1 Lune_C.1.Lune:50:4:1:25\n"
+        tick()
+        assert(stats.CurrentHP~=50)
+        """);
+    Check(Snapshot().Action == new State.BattleAction("act", "Lune_C.1.Lune", "Lightning_C", 2),
+        $"{role} captures a stable skill identifier and rejects a previous hit in Lua");
+    vm.DoString("""
+        actor.BattleSpotIndex=-1
+        actor.IsTurnActive=0
+        stats.CharacterHardcodedName=fname("Party Member")
+        tick()
+        """);
+    Check(Snapshot().Context == "Lumiere B 4 Lune_C.-1.Party_x20Member:alive:0", $"{role} signed battle slot and numeric flag");
+    vm.DoString("""
+        actor.IsTurnActive=nil
+        tick()
+        assert(line:find("idle Lune_C invalid IsTurnActive"))
+        actor.IsTurnActive=true
+        actor.BattleSpotIndex=1.5
+        tick()
+        assert(line:find("idle Lune_C invalid BattleSpotIndex"))
+        actor.BattleSpotIndex=1
+        actor.AC_jRPG_CharacterStats=nil
+        tick()
+        assert(line:find("idle Lune_C missing AC_jRPG_CharacterStats"))
+        actor.AC_jRPG_CharacterStats=stats
+        tick()
+        """);
+    Check(Snapshot().Action!.Owner == "Lune_C.1.Party_x20Member", $"{role} recovers when actor properties become valid again");
+    vm.DoString("keys[8]() assert(line=='15 idle 15\\n')");
     Check(true, $"{role} F8 disarms immediately");
 }
 
@@ -173,6 +281,7 @@ async Task Reject(Invite ticket, byte[] version, string name)
 await Reject(invite with { Pin = new byte[32] }, build, "untrusted TLS certificate rejected");
 await Reject(invite with { Secret = new byte[32] }, build, "wrong session secret rejected");
 await Reject(invite, Enumerable.Repeat((byte)1, 32).ToArray(), "incompatible game build rejected");
+await Reject(invite, ComparisonGame.BuildId(build), "read-only comparison cannot connect to a live game session");
 
 async Task Until(Func<bool> test, string name)
 {
@@ -198,6 +307,14 @@ g.Scene = null;
 await Until(() => h.Output == default && g.Update == null, "focus or consent loss stops relay");
 g.Scene = drift;
 await Until(() => h.Output == p2, "recover without reconnecting");
+h.Scene = other;
+g.Scene = secondHit;
+await Until(() => h.Output == default && g.Output == default && g.Update == null, "TLS peers pause on different hits of the same skill");
+h.Scene = secondHit;
+await Until(() => h.Output == p2 && g.Output == p1 && g.Update == secondHit, "TLS peers resume at a common hit");
+h.Scene = noOwner;
+g.Scene = noOwner;
+await Until(() => h.Output == default && g.Output == default && g.Update == null, "TLS peers neutralize input while turn owner is unknown");
 end.Cancel();
 try { await Task.WhenAll(hostRun, joinRun); } catch (OperationCanceledException) { }
 Check(h.Output == default && g.Output == default, "shutdown resets both controllers");

@@ -12,15 +12,15 @@ namespace NativeCoop;
 
 internal sealed record Invite(IPEndPoint Endpoint, byte[] Pin, byte[] Secret)
 {
-    public override string ToString() => $"e33-v1/{Endpoint}/{Convert.ToHexString(Pin)}/{Convert.ToHexString(Secret)}";
+    public override string ToString() => $"e33-v2/{Endpoint}/{Convert.ToHexString(Pin)}/{Convert.ToHexString(Secret)}";
 
     public static Invite Parse(string text)
     {
         var fields = text.Trim().Split('/');
-        if (fields.Length != 4 || fields[0] != "e33-v1" ||
+        if (fields.Length != 4 || fields[0] != "e33-v2" ||
             !IPEndPoint.TryParse(fields[1], out var address) || address.Port == 0 ||
             !PrivateAddress(address.Address) || fields[2].Length != 64 || fields[3].Length != 64)
-            throw new FormatException("Expected a private e33-v1 invite.");
+            throw new FormatException("Expected a private e33-v2 invite. Update both companions and bridges together.");
         return new(address, Convert.FromHexString(fields[2]), Convert.FromHexString(fields[3]));
     }
 
@@ -64,12 +64,12 @@ internal sealed class Server : IDisposable
             }, timer.Token);
             byte[] hello = new byte[68];
             await tls.ReadExactlyAsync(hello, timer.Token);
-            if (!hello.AsSpan(0, 4).SequenceEqual("E331"u8) ||
+            if (!hello.AsSpan(0, 4).SequenceEqual("E332"u8) ||
                 !CryptographicOperations.FixedTimeEquals(Invite.Secret, hello.AsSpan(4, 32)))
                 throw new AuthenticationException("Incorrect invitation");
             bool match = hello.AsSpan(36).SequenceEqual(build);
             await tls.WriteAsync(new byte[] { match ? (byte)1 : (byte)0 }, timer.Token);
-            if (!match) throw new InvalidDataException("Game, co-op mod or bridge version mismatch.");
+            if (!match) throw new InvalidDataException("Session mode, game, co-op mod or bridge version mismatch.");
             return tls;
         }
         catch
@@ -93,10 +93,10 @@ internal sealed class Server : IDisposable
             {
                 TargetHost = "NativeCoop", AllowRenegotiation = false
             }, timer.Token);
-            await tls.WriteAsync((byte[])[.. "E331"u8, .. invite.Secret, .. build], timer.Token);
+            await tls.WriteAsync((byte[])[.. "E332"u8, .. invite.Secret, .. build], timer.Token);
             byte[] result = new byte[1];
             await tls.ReadExactlyAsync(result, timer.Token);
-            if (result[0] != 1) throw new InvalidDataException("Game, co-op mod or bridge version mismatch.");
+            if (result[0] != 1) throw new InvalidDataException("Session mode, game, co-op mod or bridge version mismatch.");
             return tls;
         }
         catch

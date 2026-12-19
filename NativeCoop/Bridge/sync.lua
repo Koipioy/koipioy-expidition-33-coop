@@ -25,7 +25,7 @@ function Sync.packet(frame)
                 actor.ap, actor.turn, actor.initiative)
         end
         table.sort(entries)
-        return head .. " " .. frame.round .. " " .. table.concat(entries, " ")
+        return head .. " " .. frame.round .. " " .. frame.action .. " " .. table.concat(entries, " ")
     end
     return head
 end
@@ -52,9 +52,10 @@ function Sync.correct(frame, data)
         frame.pc:SetControlRotation({Pitch=f[10], Yaw=f[11], Roll=0})
         return true
     end
-    if frame.mode ~= "B" or #f < 4 or #f > 35 or tonumber(f[3]) ~= frame.round then return false end
+    if frame.mode ~= "B" or #f < 5 or #f > 36 or tonumber(f[3]) ~= frame.round
+        or f[4] ~= frame.action or frame.action == "wait:-:-:0" then return false end
     local changes = {}
-    for i = 4, #f do
+    for i = 5, #f do
         local id, hp, ap, turn, initiative =
             f[i]:match("^([%w_.%-]+):([%d.]+):([%d.]+):([01]):([%d.%-]+)$")
         local actor = frame.actors[id]

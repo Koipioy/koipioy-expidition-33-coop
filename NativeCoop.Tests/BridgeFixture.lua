@@ -32,6 +32,7 @@ pc.Pawn=pawn
 pc.class="BP_jRPG_Controller_MainMenu_C"
 pc.AC_jRPG_BattleManager=object(6,"BM")
 pc.AC_jRPG_BattleManager.TurnCount=4
+pc.AC_jRPG_BattleManager.CurrentTurn_CanChooseAction=true
 function pc:GetClass() return object(7,self.class) end
 function pc:IsInBattle() return self.fight==true end
 function pc:GetControlRotation() return {Pitch=0,Yaw=0,Roll=0} end
@@ -39,6 +40,8 @@ function pc:SetControlRotation(aim) self.aim=aim end
 
 actor=object(8,"Lune")
 actor.BattleSpotIndex=1
+actor.CurrentActionEffectNumber=0
+pc.AC_jRPG_BattleManager.CurrentTurnCharacter=actor
 actor.IsTurnActive=true
 actor.BattleManagerReference=pc.AC_jRPG_BattleManager
 function actor:GetClass() return object(9,"Lune_C") end

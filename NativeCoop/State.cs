@@ -9,6 +9,8 @@ namespace NativeCoop;
 internal sealed record State(string Text, string Context, double[]? Position)
 {
     public const int MaxSize = 4096;
+    public sealed record BattleAction(string Phase, string Owner, string Skill, int Effect);
+    public BattleAction? Action { get; private init; }
 
     static bool Name(string s) => s.Length is > 0 and <= 160 &&
         s.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '.' or '-');
@@ -31,12 +33,18 @@ internal sealed record State(string Text, string Context, double[]? Position)
             }
             return new(text, string.Join(' ', f, 0, 3), pos);
         }
-        if (f[1] != "B" || f.Length is < 4 or > 35 ||
+        if (f[1] != "B" || f.Length is < 5 or > 36 ||
             !int.TryParse(f[2], NumberStyles.None, CultureInfo.InvariantCulture, out var turn))
             throw new InvalidDataException("Bad battle phase");
+        var a = f[3].Split(':');
+        if (a.Length != 4 || a[0] is not ("act" or "wait" or "choose") || !Name(a[1]) || !Name(a[2]) ||
+            !int.TryParse(a[3], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int effect) ||
+            (a[0] != "act" && (a[2] != "-" || effect != 0)) || (a[0] == "wait") != (a[1] == "-"))
+            throw new InvalidDataException("Bad battle action");
+        bool hasOwner = false;
         var context = new StringBuilder(f[0]).Append(" B ").Append(turn);
         string? previous = null;
-        foreach (var entry in f.AsSpan(3))
+        foreach (var entry in f.AsSpan(4))
         {
             var p = entry.Split(':');
             const NumberStyles real = NumberStyles.AllowDecimalPoint;
@@ -49,18 +57,44 @@ internal sealed record State(string Text, string Context, double[]? Position)
                 !double.IsFinite(initiative) || Math.Abs(initiative) > 10_000_000)
                 throw new InvalidDataException("Bad battle roster");
             previous = p[0];
+            hasOwner |= p[0] == a[1];
             context.Append(' ').Append(p[0]).Append(hp == 0 ? ":dead:" : ":alive:").Append(p[3]);
         }
-        return new(text, context.ToString(), null);
+        if (a[0] != "wait" && !hasOwner) throw new InvalidDataException("Turn owner missing from roster");
+        return new(text, context.ToString(), null) { Action = new(a[0], a[1], a[2], effect) };
     }
 
     public bool Matches(State? other)
     {
-        if (Context != other?.Context) return false;
+        if (Context != other?.Context || Action != other.Action || Action?.Phase == "wait") return false;
         if (Position is not { } a) return true;
         var b = other.Position!;
         double dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
         return dx*dx + dy*dy + dz*dz <= 2500 * 2500;
+    }
+
+    public string Difference(State other)
+    {
+        var a = Context.Split(' ');
+        var b = other.Context.Split(' ');
+        if (a[0] != b[0]) return $"different maps ({a[0]} / {b[0]})";
+        if (a[1] != b[1]) return "one PC is in battle";
+        if (Position != null) return a[2] != b[2] ? "different exploration leaders" : "players over 25 m apart";
+        if (a[2] != b[2]) return $"different turns ({a[2]} / {b[2]})";
+        if (a.Length != b.Length) return "different battle rosters";
+        for (int i = 3; i < a.Length; ++i)
+        {
+            if (a[i] == b[i]) continue;
+            var left = a[i].Split(':');
+            var right = b[i].Split(':');
+            if (left[0] != right[0]) return "different battle rosters";
+            return left[1] != right[1] ? $"KO mismatch for {left[0]}" : "different active characters";
+        }
+        if (Action!.Phase == "wait" || other.Action!.Phase == "wait") return "waiting for turn owner";
+        if (Action.Owner != other.Action.Owner) return "different turn owners";
+        if (Action.Phase != other.Action.Phase) return "waiting for action selection";
+        if (Action.Skill != other.Action.Skill) return $"different skills ({Action.Skill} / {other.Action.Skill})";
+        return $"waiting for the same hit ({Action.Effect} / {other.Action.Effect})";
     }
 }
 
@@ -68,6 +102,29 @@ internal sealed class Bridge(string directory)
 {
     long lastTick, lastSeen, applied;
     State? latest;
+    string? invalid;
+    string? pause;
+    bool idle;
+
+    public long Frame => lastTick;
+    public string Status(long now)
+    {
+        if (lastTick == 0 || now - lastSeen > (idle ? 3500 : 250))
+            return "No fresh samples. Check that the game and UE4SS are running.";
+        if (invalid != null) return "Invalid sample. " + invalid;
+        if (pause != null) return "Bridge paused. " + pause;
+        if (idle) return "Standby. Load a checkpoint and press F8. Check UE4SS.log if already armed.";
+        if (latest == null) return "Waiting for the next game frame.";
+        if (latest.Action is not { } a) return "Exploration  " + latest.Context;
+        return $"Battle  {latest.Context.Split(' ')[0]}  turn {latest.Context.Split(' ')[2]}  {a.Phase}  {a.Owner}  {a.Skill}  hit {a.Effect}";
+    }
+
+    public static Bridge Observer(string game)
+    {
+        var dir = Path.Combine(game, "Sandfall", "Binaries", "Win64", "ue4ss", "Mods", "NativeCoop");
+        if (!File.Exists(Path.Combine(dir, "role.txt"))) throw new InvalidOperationException("Bridge missing. Check the game path and run Setup.ps1 first.");
+        return new(dir);
+    }
 
     public static (Bridge, byte[]) FromGame(string game, bool host)
     {
@@ -78,6 +135,7 @@ internal sealed class Bridge(string directory)
             throw new InvalidOperationException("Wrong bridge role. Check Setup.ps1 -Role.");
         string mods = Path.Combine(sandfall, "Content", "Paks", "~mods");
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData("NativeCoop-v2"u8);
         var paths = new List<string> { Path.Combine(bin, "SandFall-Win64-Shipping.exe"),
             Path.Combine(dir, "Scripts", "main.lua"), Path.Combine(dir, "Scripts", "sync.lua"),
             Path.Combine(dir, "Scripts", "probe.lua"), Path.Combine(bin, "ue4ss", "UE4SS.dll") };
@@ -121,12 +179,16 @@ internal sealed class Bridge(string directory)
                     lastSeen = now;
                     latest = null;
                     var body = line[(a + 1)..b];
-                    if (moving && body != "idle") latest = State.Parse(body);
+                    invalid = null;
+                    pause = body.StartsWith("idle ", StringComparison.Ordinal) && body.Length is > 5 and <= 256
+                        && body.All(c => c is >= ' ' and <= '~') ? body[5..] : null;
+                    idle = body == "idle" || pause != null;
+                    if (moving && !idle) latest = State.Parse(body);
                 }
             }
         }
         catch (IOException) { /* Writer is replacing a frame. Expire the sample below. */ }
-        catch (InvalidDataException) { latest = null; }
+        catch (InvalidDataException e) { latest = null; invalid = e.Message; }
         return now - lastSeen <= 250 ? latest : null;
     }
 

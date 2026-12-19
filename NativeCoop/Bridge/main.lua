@@ -14,30 +14,72 @@ local function name(object)
     return object:GetFName():ToString()
 end
 
+-- Keep identifiers stable even when an Unreal name includes whitespace or punctuation.
+local function token(s)
+    return (s:gsub("[^%w_.%-]", function(c) return string.format("_x%02X", c:byte()) end))
+end
+
+local function flag(value)
+    if value == true or value == 1 then return true end
+    if value == false or value == 0 then return false end
+end
+
+-- Compare stable class/asset names, never transient UObject addresses across PCs.
+local function actionKey(active, owner)
+    if not active then return "wait:-:-:0" end
+    if flag(manager.CurrentTurn_CanChooseAction) then return "choose:" .. owner .. ":-:0" end
+    local skill = active.CurrentBattleSkill
+    local label = "-"
+    if valid(skill) then
+        label = token((name(skill):gsub("_C_%d+$", "_C")))
+    end
+    return "act:" .. owner .. ":" .. label .. ":" .. active.CurrentActionEffectNumber
+end
+
 local function battle(world, map)
     if not roster or tick - rosterTick >= 12 then
         roster = FindAllOf("BP_jRPG_Character_Battle_Base_C") or {}
         rosterTick = tick
     end
-    local actors = {}
+    local actors, active, owner = {}, nil, nil
+    local current = manager.CurrentTurnCharacter
+    if not valid(current) then current = manager.CurrentCharacter end
     for _, actor in ipairs(roster) do
         if valid(actor) and actor:GetWorld():GetAddress() == world:GetAddress()
             and valid(actor.BattleManagerReference)
             and actor.BattleManagerReference:GetAddress() == manager:GetAddress() then
+            local class = token(name(actor:GetClass()))
             local index = actor.BattleSpotIndex
-            local turn = actor.IsTurnActive
+            local turn = flag(actor.IsTurnActive)
             local stats = actor.AC_jRPG_CharacterStats
-            if not valid(stats) or type(index) ~= "number" or index < 0 or type(turn) ~= "boolean" then
-                return nil, "unrecognized battle properties"
+            if not valid(stats) then
+                return nil, class .. " missing AC_jRPG_CharacterStats"
             end
-            local id = name(actor:GetClass()) .. "." .. index .. "." .. stats.CharacterHardcodedName:ToString()
-            if actors[id] then return nil, "ambiguous battle slot" end
+            -- BattleSpotIndex is a signed IntProperty. It is an identity component,
+            -- never an array offset. Require an exact, unique key even for negative slots.
+            if type(index) ~= "number" or index % 1 ~= 0 or index < -2147483648 or index > 2147483647 then
+                return nil, class .. " invalid BattleSpotIndex (" .. type(index) .. ")"
+            end
+            if turn == nil then
+                return nil, class .. " invalid IsTurnActive (" .. type(actor.IsTurnActive) .. ")"
+            end
+            local id = class .. "." .. string.format("%d",index) .. "." .. token(stats.CharacterHardcodedName:ToString())
+            if actors[id] then return nil, "ambiguous battle slot " .. id end
+            if valid(current) and current:GetAddress() == actor:GetAddress() then
+                active, owner = actor, id
+            elseif not valid(current) and turn then
+                if active then return nil, "ambiguous turn owner" end
+                active, owner = actor, id
+            end
             actors[id] = {stats=stats, hp=stats.CurrentHP, ap=stats.CurrentAP,
                 initiative=stats.CurrentInitiative, turn=turn and 1 or 0}
         end
     end
-    if not next(actors) then return nil, "waiting for battle actors" end
-    return {mode="B", map=map, actors=actors, round=manager.TurnCount}
+    if not next(actors) or (valid(current) and not active) then
+        roster = nil
+        return nil, "waiting for battle actors"
+    end
+    return {mode="B", map=map, actors=actors, round=manager.TurnCount, action=actionKey(active, owner)}
 end
 
 local function capture()
@@ -45,7 +87,7 @@ local function capture()
     if not valid(gi) then return nil, "waiting for game" end
     local world = gi:GetWorld()
     if not valid(world) then return nil, "waiting for map" end
-    local map = name(world)
+    local map = token(name(world))
     if not valid(controller) or controller:GetWorld():GetAddress() ~= world:GetAddress() then
         controller = Helpers.GetGameplayStatics():GetPlayerController(world, 0)
         manager, roster = nil, nil
@@ -66,7 +108,7 @@ local function capture()
     roster = nil
     local pawn = controller.Pawn
     if not valid(pawn) then return nil, "waiting for pawn" end
-    local leader = name(pawn:GetClass()) .. "." .. gi.CurrentCharacterWorld:ToString()
+    local leader = token(name(pawn:GetClass())) .. "." .. token(gi.CurrentCharacterWorld:ToString())
     return {mode="W", map=map, actor=pawn, pawn=leader, pc=controller,
         pos=pawn:K2_GetActorLocation(), rot=pawn:K2_GetActorRotation(), aim=controller:GetControlRotation()}
 end
@@ -89,7 +131,11 @@ local function update()
     tick = tick + 1
     local frame, message = capture()
     if not frame then
-        if armed or tick == 1 or tick % 20 == 0 then publish("idle") end
+        if armed then
+            publish("idle " .. message)
+        elseif tick == 1 or tick % 20 == 0 then
+            publish("idle")
+        end
         return report(message)
     end
     publish(Sync.packet(frame))
@@ -108,7 +154,8 @@ local function update()
             end
         end
     end
-    report(Config.role .. " " .. frame.map .. " " .. frame.mode)
+    local phase = frame.action and (" " .. frame.round .. " " .. frame.action) or ""
+    report(Config.role .. " " .. frame.map .. " " .. frame.mode .. phase)
 end
 
 RegisterKeyBind(Key.F8, function()
@@ -134,7 +181,7 @@ LoopAsync(50, function()
     ExecuteInGameThread(function()
         local ok, err = pcall(update)
         if not ok then
-            publish("idle")
+            publish("idle bridge error. Check UE4SS.log")
             report("paused " .. tostring(err))
         end
         pending = false
