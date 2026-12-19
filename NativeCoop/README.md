@@ -1,83 +1,56 @@
-# NativeCoop for two Windows PCs
+# NativeCoop v2 for two Windows PCs
 
-**Experimental. Use disposable saves on both machines.** Each PC runs and renders Expedition 33 locally. The host's game supplies movement and selected battle state. The guest still runs the game's own scripts and can autosave. This build cannot guarantee that campaign progress, random outcomes or combat events agree. Keep your main saves separate.
+**Experimental. Use a disposable checkpoint on each PC.** Each player runs their own copy of Expedition 33. Both games can autosave and their progress can diverge. NativeCoop never transfers saves.
 
-The Windows companion is independent of the project's browser Remote Play server. Run only one mode at a time. There is one host and one guest. This project includes no game assets, saves or drivers.
+| Your role | What you do | Open this guide |
+| --- | --- | --- |
+| Host · player 1 | Start the server, send a private invitation and supply the reference game state. | [HOST.md](HOST.md) |
+| Guest · player 2 | Start the client and paste the host's `e33-v2/…` invitation. | [JOIN.md](JOIN.md) |
 
-**Updating from the first preview** — This build uses protocol v2. Both players need the new executable and Lua scripts. With the game closed, [disable the previous loader](#disable-and-restore), install the new package below and generate a fresh invite.
+The original local co-op mod handles character assignments, parries and **START** to hand off exploration. NativeCoop connects the two copies over a private network. Each PC renders the game locally. Leave the separate browser Remote Play server closed.
 
-## What to install
+## Before you start
 
-On **both PCs** use the same Steam game build and [local co-op mod](https://www.nexusmods.com/clairobscurexpedition33/mods/318?tab=files). Install the same optional rebind add-on on both or omit it on both. Test local co-op first. The menu test used Steam build 23765773 and co-op v0.9.6.
+Both players complete these steps once. If you already have a working v2 bridge, go straight to your role guide and run the build check.
 
-1. Extract the NativeCoop Windows ZIP outside the game directory. Keep the Bridge folder and Setup.ps1 with the executable.
-2. Each PC needs a working [ViGEmBus driver](https://github.com/nefarius/ViGEmBus/releases) for the other player's virtual Xbox controller. The project is retired. The companion does not install it. Use the signed vendor release if you choose to install it. You can skip the driver for local observation and read-only comparisons.
-3. Download the [pinned Expedition 33 UE4SS ZIP](https://github.com/KintaroModding/ue4ss/releases/download/v4.0.0/expedition33_ue4ss_v3.0.1-1181-g83330635.zip) into the extracted folder. Leave that ZIP intact. The script checks its SHA-256 digest, installs only the loader, shared helpers and NativeCoop, and refuses to overwrite a pre-existing loader. If another loader is active, disable it in your mod manager before using this installer.
-4. Close the game. Open PowerShell in the extracted folder. Set the game path to the directory containing Sandfall. Set the role to `host` on the friend's PC and `join` on the guest PC.
+1. **Install the same game and local mod.** Use the same Steam build and [original co-op mod](https://www.nexusmods.com/clairobscurexpedition33/mods/318?tab=files) on both PCs. Extract the mod into `Expedition 33\Sandfall\Content\Paks\~mods`. Install the same optional rebind add-on on both or omit it on both. Test local co-op first.
+2. **Extract a prebuilt NativeCoop ZIP** outside the game folder. Keep all files together. Both players should use the same revision. The two package sizes below work together.
 
-```powershell
-$Game = 'F:\SteamLibrary\steamapps\common\Expedition 33'
-$Role = 'join'
-.\Setup.ps1 -Game $Game -Role $Role -LoaderZip .\expedition33_ue4ss_v3.0.1-1181-g83330635.zip
-.\NativeCoop.exe check $Game $Role
-```
+   | Package | What the player needs |
+   | --- | --- |
+   | `NativeCoop-win-x64-small.zip` | Install Microsoft's [.NET Runtime 10 for Windows x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) if needed. The runtime is sufficient. |
+   | `NativeCoop-win-x64.zip` | The runtime is included. |
 
-Compare the printed IDs. The handshake checks the executable, local co-op package, optional rebind files, UE4SS binary and Lua scripts. It cannot check other mods, difficulty, saves, party order or character assignments. Match these manually. Avoid controller remapping and hot-plugging after setup.
+   Ask the other player for the prebuilt ZIP if you only have a GitHub source archive. One person can also [build both packages](#build-and-test-from-the-repository-root).
+3. **Download the [pinned Expedition 33 UE4SS ZIP](https://github.com/KintaroModding/ue4ss/releases/download/v4.0.0/expedition33_ue4ss_v3.0.1-1181-g83330635.zip)** into the folder containing `NativeCoop.exe`. Leave the loader ZIP intact. `Setup.ps1` verifies its SHA-256 and refuses to overwrite an existing loader. For an earlier NativeCoop install, [disable it first](#disable-and-restore). Manage any other loader through its original installer.
+4. **Match the checkpoint and game settings.** Use the same difficulty, party order, character assignments, leader, gear and other mods. Agree on a safe landmark away from encounters. The build ID checks the game executable, local mod, rebind files, UE4SS binary and bridge scripts. It cannot check saves or settings.
+5. **Choose a private network.** Use a trusted LAN or a private network such as Tailscale. The guest must be able to reach the host on TCP port `3334` by default. NativeCoop uses the host's private IPv4 address directly. Keep the invitation private and redact it from screenshots.
+
+Close the game. Continue with [host installation](HOST.md#install-and-check) or [guest installation](JOIN.md#install-and-check). Run only the commands for your role.
+
+## Pick a test
+
+| Mode | What happens | Controller driver |
+| --- | --- | --- |
+| `observe` | Read your own bridge locally. No network connection. | Optional |
+| `compare` | Compare both games while each person plays independently. No controller relay or corrections. | Optional |
+| Live play | Mirror controllers and correct selected guest state from the host. | Required on both PCs |
+
+Start with **compare**. Both players must choose the same mode. With matching test checkpoints loaded, press **F8 once** in each game. Comparison shares game state even in the background. Look for `Compared`, distance between positions, or a turn and the number of differing stat rows. `Paused` explains a mismatch. Stop both companions before switching modes and generate a fresh invitation.
+
+For **live play**, both players need an XInput controller and the [ViGEmBus driver](https://github.com/nefarius/ViGEmBus/releases). The driver project is retired. The companion does not install it. Use the signed vendor release if you choose to install it. Follow the connection order in your role guide.
 
 ## Check one PC before connecting
 
-With the bridge installed, run this in PowerShell. The optional last number limits observation to 120 seconds. Omit it to keep watching until Ctrl+C.
+Open PowerShell in the companion folder and set `$Game` to your game folder as shown in your role guide.
 
 ```powershell
 .\NativeCoop.exe observe $Game 120
 ```
 
-Start the game, load a test save, then press **F8 once** while focused on the game. The CLI reads the bridge file locally without a network connection, controller driver or game input. In exploration it shows your leader and position. During combat it shows the turn, character, skill and hit when the game reports them. Standby is expected in the main menu. Press F8 again to disarm when finished. Close the game before starting a multiplayer session so the controllers are in the right order at launch.
+Start the game, load a test save, then press **F8 once** with the game focused. Standby is expected at the main menu. Check the exploration leader and coordinates or the turn, character, skill and hit when available. Observation ends after 120 seconds. Omit the number to run until **Ctrl+C**. Press **F8** again to disarm. Close the game before starting live play.
 
-## Connect
-
-Use a trusted private LAN or private network such as Tailscale. TCP port 3334 must be reachable from the guest. There is no public discovery, relay, port forwarding or automatic firewall configuration. Keep the invitation private. Each side allows virtual controller input while the game is focused and both players have armed sync. Only play with someone you trust.
-
-### Compare two PCs before enabling controls
-
-Both players can check the link and compare real game state without installing drivers. The host supplies their own private IPv4 address. The guest pastes the host's private invitation at the prompt.
-
-```powershell
-# Friend's PC
-.\NativeCoop.exe compare host $Game 192.168.1.20
-
-# Your PC
-.\NativeCoop.exe compare join $Game
-```
-
-Load matching test checkpoints. Press **F8** once in each game. While armed, comparison shares local game state even when you switch windows. Both consoles show distance in exploration, or the turn, skill, hit and count of differing character stat rows in battle. If the games disagree on the current scene or action, the consoles print the reason. You each play independently. Comparison never opens a controller or writes corrections. Both peers must use comparison mode or the handshake will fail.
-
-Press **F8** again, stop both companions with **Ctrl+C** and close both games before trying live play. Use a fresh invitation.
-
-### Play with two controllers
-
-| Host (player 1) | Guest (player 2) |
-| --- | --- |
-| Plug in only your own XInput controller. | Unplug all controllers. |
-| Run the host command below with your own private IPv4 address. | Run the join command below. |
-| Send the entire `e33-v2/...` invitation privately. | After the console reports virtual P1 ready, plug in your pad as P2 and paste the invitation. |
-| Start the game through Steam after the guest connects. | Start the game through Steam after both slots are ready. Use the keyboard for your own menu if needed. |
-
-Host example using a private LAN IP
-
-```powershell
-.\NativeCoop.exe host $Game 192.168.1.20
-```
-
-Guest command
-
-```powershell
-.\NativeCoop.exe join $Game
-```
-
-The host defaults to loopback for local development. A host can add a port after the IP. A restart creates a fresh invitation and invalidates the old one. A guest can rerun the join command with the same invitation while the host session remains open. Disconnect the physical guest pad first so virtual P1 is allocated correctly.
-
-## First two-PC test
+## First live session
 
 1. Load equivalent **test checkpoints** independently. Stand beside the same landmark with the same leader, gear, party order and character assignments. Avoid starting near an encounter or scripted event.
 2. Press **F8** once in each focused game. The companion should report `Live`. Switching out of the game suspends input. Watch the console on another display or check the preceding log lines.
@@ -96,7 +69,7 @@ The host defaults to loopback for local development. A host can add a port after
 
 ## Disable and restore
 
-Close the game and companion, then run the following in the same folder.
+Close the game and companion. In the companion folder, set `$Game` to the game directory containing `Sandfall` and run the following command.
 
 ```powershell
 .\Setup.ps1 -Game $Game -Remove
@@ -116,11 +89,19 @@ This moves the managed loader and proxy into an inactive, uniquely named directo
 
 ## Build and test from the repository root
 
-Use the .NET 10 SDK. The companion builds independently of the Unreal mod project.
+Only the person preparing packages needs the .NET 10 SDK. From a checkout that contains `NativeCoop`, open PowerShell at the repository root. The companion builds independently of the Unreal mod project. Use fresh output folders for each build.
 
 ```powershell
 dotnet run --project NativeCoop.Tests -c Release
-dotnet publish NativeCoop -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o .local\publish
+New-Item -ItemType Directory -Path .\dist -Force | Out-Null
+
+# Small ZIP for players with .NET Runtime 10
+dotnet publish NativeCoop -c Release -r win-x64 --self-contained false -p:DebugType=None -o .local\small
+Compress-Archive -Path .local\small\* -DestinationPath .\dist\NativeCoop-win-x64-small.zip
+
+# Full ZIP with the runtime
+dotnet publish NativeCoop -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o .local\full
+Compress-Archive -Path .local\full\* -DestinationPath .\dist\NativeCoop-win-x64.zip
 ```
 
 Tests use loopback TLS, simulated devices and Lua fixtures. They do not attach virtual devices or touch game saves.
