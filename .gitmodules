@@ -1,0 +1,3 @@
+[submodule "ue-hook-blueprints"]
+	path = ue-hook-blueprints
+	url = https://github.com/Kouzukii/ue-hook-blueprints.git
