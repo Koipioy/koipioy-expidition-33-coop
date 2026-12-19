@@ -1,0 +1,144 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace NativeCoop;
+
+// One deliberately narrow schema on both sides of the Lua boundary.
+// The guest can describe its context to the server, never write server state.
+internal sealed record State(string Text, string Context, double[]? Position)
+{
+    public const int MaxSize = 4096;
+
+    static bool Name(string s) => s.Length is > 0 and <= 160 &&
+        s.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '.' or '-');
+
+    public static State Parse(string text)
+    {
+        if (text.Length > MaxSize) throw new InvalidDataException("Oversize state");
+        string[] f = text.Split(' ');
+        if (f.Length < 3 || !Name(f[0])) throw new InvalidDataException("Bad map");
+        if (f[1] == "W" && f.Length == 11 && Name(f[2]))
+        {
+            var pos = new double[3];
+            for (int i = 3; i < f.Length; i++)
+            {
+                if (!double.TryParse(f[i], NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+                    CultureInfo.InvariantCulture, out var v) || !double.IsFinite(v) ||
+                    Math.Abs(v) > (i < 6 ? 100_000_000 : 3600))
+                    throw new InvalidDataException("Bad transform");
+                if (i < 6) pos[i - 3] = v;
+            }
+            return new(text, string.Join(' ', f, 0, 3), pos);
+        }
+        if (f[1] != "B" || f.Length is < 4 or > 35 ||
+            !int.TryParse(f[2], NumberStyles.None, CultureInfo.InvariantCulture, out var turn))
+            throw new InvalidDataException("Bad battle phase");
+        var context = new StringBuilder(f[0]).Append(" B ").Append(turn);
+        string? previous = null;
+        foreach (var entry in f.AsSpan(3))
+        {
+            var p = entry.Split(':');
+            const NumberStyles real = NumberStyles.AllowDecimalPoint;
+            if (p.Length != 5 || !Name(p[0]) || string.CompareOrdinal(previous, p[0]) >= 0 ||
+                !double.TryParse(p[1], real, CultureInfo.InvariantCulture, out var hp) ||
+                !double.IsFinite(hp) || hp > int.MaxValue ||
+                !double.TryParse(p[2], real, CultureInfo.InvariantCulture, out var ap) ||
+                !double.IsFinite(ap) || ap > 999 || p[3] is not ("0" or "1") ||
+                !double.TryParse(p[4], real | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var initiative) ||
+                !double.IsFinite(initiative) || Math.Abs(initiative) > 10_000_000)
+                throw new InvalidDataException("Bad battle roster");
+            previous = p[0];
+            context.Append(' ').Append(p[0]).Append(hp == 0 ? ":dead:" : ":alive:").Append(p[3]);
+        }
+        return new(text, context.ToString(), null);
+    }
+
+    public bool Matches(State? other)
+    {
+        if (Context != other?.Context) return false;
+        if (Position is not { } a) return true;
+        var b = other.Position!;
+        double dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
+        return dx*dx + dy*dy + dz*dz <= 2500 * 2500;
+    }
+}
+
+internal sealed class Bridge(string directory)
+{
+    long lastTick, lastSeen, applied;
+    State? latest;
+
+    public static (Bridge, byte[]) FromGame(string game, bool host)
+    {
+        string sandfall = Path.Combine(game, "Sandfall");
+        string bin = Path.Combine(sandfall, "Binaries", "Win64");
+        string dir = Path.Combine(bin, "ue4ss", "Mods", "NativeCoop");
+        if (File.ReadAllText(Path.Combine(dir, "role.txt")).Trim() != (host ? "host" : "join"))
+            throw new InvalidOperationException("Wrong bridge role. Check Setup.ps1 -Role.");
+        string mods = Path.Combine(sandfall, "Content", "Paks", "~mods");
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var paths = new List<string> { Path.Combine(bin, "SandFall-Win64-Shipping.exe"),
+            Path.Combine(dir, "Scripts", "main.lua"), Path.Combine(dir, "Scripts", "sync.lua"),
+            Path.Combine(dir, "Scripts", "probe.lua"), Path.Combine(bin, "ue4ss", "UE4SS.dll") };
+        foreach (var stem in new[] { "expedition33_coop_P", "expedition33_coop_rebinduibuttons_P" })
+        {
+            var files = Directory.GetFiles(mods, stem + ".*", SearchOption.AllDirectories);
+            if (files.Length == 0 && stem.Contains("rebind")) continue;
+            foreach (var ext in new[] { ".pak", ".utoc", ".ucas" })
+            {
+                var matches = files.Where(f => Path.GetExtension(f).Equals(ext, StringComparison.OrdinalIgnoreCase)).ToArray();
+                if (matches.Length != 1) throw new InvalidDataException($"Need exactly one {stem}{ext} in ~mods");
+                paths.Add(matches[0]);
+            }
+        }
+        foreach (var path in paths)
+        {
+            using var file = File.OpenRead(path);
+            hash.AppendData(SHA256.HashData(file));
+        }
+        return (new(dir), hash.GetHashAndReset());
+    }
+
+    public State? Read(long now)
+    {
+        try
+        {
+            using var file = new FileStream(Path.Combine(directory, "state.txt"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            if (file.Length is > 0 and < State.MaxSize + 64)
+            {
+                var data = new byte[file.Length];
+                file.ReadExactly(data);
+                var line = Encoding.ASCII.GetString(data);
+                int a = line.IndexOf(' '), b = line.LastIndexOf(' ');
+                if (line.EndsWith('\n') && a > 0 && b > a && line[..a] == line[(b + 1)..^1] &&
+                    long.TryParse(line[..a], out var tick) && tick > 0 && tick != lastTick)
+                {
+                    // Require two advancing samples. A stale file left after an exit is never live.
+                    bool moving = lastTick > 0 && tick > lastTick && now - lastSeen <= 250;
+                    if (tick < lastTick) applied = 0;
+                    lastTick = tick;
+                    lastSeen = now;
+                    latest = null;
+                    var body = line[(a + 1)..b];
+                    if (moving && body != "idle") latest = State.Parse(body);
+                }
+            }
+        }
+        catch (IOException) { /* Writer is replacing a frame. Expire the sample below. */ }
+        catch (InvalidDataException) { latest = null; }
+        return now - lastSeen <= 250 ? latest : null;
+    }
+
+    public void Correct(State update)
+    {
+        if (applied == lastTick || latest?.Matches(update) != true) return;
+        try
+        {
+            File.WriteAllText(Path.Combine(directory, "target.txt"),
+                $"{DateTimeOffset.UtcNow.ToUnixTimeSeconds()} {lastTick} {update.Text}\n", Encoding.ASCII);
+            applied = lastTick;
+        }
+        catch (IOException) { /* Retry a busy mailbox on the next poll. */ }
+    }
+}

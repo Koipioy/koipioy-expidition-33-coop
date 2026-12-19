@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="NativeCoop.Tests" />
+    <PackageReference Include="Nefarius.ViGEm.Client" Version="1.21.256" />
+    <Compile Include="../RemotePlay/Controllers.cs" Link="Controllers.cs" />
+    <None Include="../RemotePlay/ViGEm-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../LICENSE" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Bridge/**/*;Setup.ps1;README.md" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

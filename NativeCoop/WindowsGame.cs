@@ -1,0 +1,117 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Nefarius.ViGEm.Client;
+using Nefarius.ViGEm.Client.Targets;
+using RemotePlay;
+
+namespace NativeCoop;
+
+// Both games must use the same device order, including at the character assignment screen.
+// Host P1 is physical and P2 virtual. Guest P1 is virtual and P2 physical.
+internal sealed class WindowsGame : IGame, IDisposable
+{
+    [DllImport("xinput1_4.dll")]
+    static extern uint XInputGetState(uint index, out InputState state);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct InputState
+    {
+        public uint Packet;
+        public ushort Buttons;
+        public byte LT, RT;
+        public short LX, LY, RX, RY;
+    }
+
+    [DllImport("user32.dll")]
+    static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")]
+    static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+
+    readonly Bridge bridge;
+    readonly uint physical, virtualSlot;
+    readonly ViGEmClient bus;
+    readonly IXbox360Controller device;
+    uint gamePid;
+    State? state;
+    long nextRead;
+    PadState last;
+
+    public WindowsGame(bool host, Bridge bridge)
+    {
+        this.bridge = bridge;
+        physical = host ? 0U : 1U;
+        virtualSlot = 1 - physical;
+        if (XInputGetState(1, out _) == 0 || (XInputGetState(0, out _) == 0) != host)
+            throw new InvalidOperationException(host ? "Connect only P1 before hosting." : "Unplug all controllers before joining.");
+        bus = new ViGEmClient();
+        try
+        {
+            device = bus.CreateXbox360Controller();
+            device.AutoSubmitReport = false;
+            device.Connect();
+            if (!SpinWait.SpinUntil(() => XInputGetState(virtualSlot, out _) == 0, 5000))
+                throw new InvalidOperationException("XInput did not register the virtual controller.");
+        }
+        catch
+        {
+            device?.Disconnect();
+            bus.Dispose();
+            throw;
+        }
+    }
+
+    bool Focused()
+    {
+        GetWindowThreadProcessId(GetForegroundWindow(), out uint pid);
+        if (pid == 0) return false;
+        if (pid == gamePid) return true;
+        try
+        {
+            using var p = Process.GetProcessById((int)pid);
+            if (!p.ProcessName.Equals("SandFall-Win64-Shipping", StringComparison.OrdinalIgnoreCase)) return false;
+            gamePid = pid;
+            return true;
+        }
+        catch (ArgumentException) { return false; }
+    }
+
+    public (State?, PadState) Capture(long now)
+    {
+        if (now >= nextRead)
+        {
+            nextRead = now + 20;
+            state = bridge.Read(now);
+        }
+        if (state == null || !Focused() || XInputGetState(physical, out var raw) != 0 ||
+            XInputGetState(virtualSlot, out _) != 0) return default;
+        return (state, new((ushort)(raw.Buttons & 0xf3ff), raw.LT, raw.RT, raw.LX, raw.LY, raw.RX, raw.RY));
+    }
+
+    public void Apply(PadState pad, State? correction)
+    {
+        if ((pad != default || correction != null) && !Focused())
+        {
+            correction = null;
+            pad = default;
+        }
+        if (pad != last)
+        {
+            device.ButtonState = pad.Buttons;
+            device.LeftTrigger = pad.LT;
+            device.RightTrigger = pad.RT;
+            device.LeftThumbX = pad.LX;
+            device.LeftThumbY = pad.LY;
+            device.RightThumbX = pad.RX;
+            device.RightThumbY = pad.RY;
+            device.SubmitReport();
+            last = pad;
+        }
+        if (correction != null) bridge.Correct(correction);
+    }
+
+    public void Dispose()
+    {
+        device.Disconnect();
+        bus.Dispose();
+    }
+}
