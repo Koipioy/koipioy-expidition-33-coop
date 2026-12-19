@@ -20,14 +20,21 @@ One Windows host runs the game and keeps the save. Up to two friends watch the s
 ### Host setup
 
 1. Use Windows x64 and a current Chrome or Edge browser. The [Remote Play server](RemotePlay/Program.cs) uses [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) to create virtual Xbox controllers. The driver project is retired. If you choose to install it, use the official signed release.
-2. If you already have `RemotePlay.exe`, extract its ZIP into a separate folder and skip to [Start the server](#start-the-server). Keep the server outside the game's `~mods` folder.
-3. To build the executable from this repository, install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), download **Code → Download ZIP** from this repository's `main` branch and extract it. Open PowerShell in the folder containing `Expedition33Coop.slnx` and run the following command. This builds only the companion, so you can skip the Unreal Engine steps below.
+2. [**Download Remote Play for Windows x64 (ZIP)**](https://github.com/Koipioy/koipioy-expidition-33-coop/releases/download/remoteplay-v0.1.0-preview.1/Expedition33-RemotePlay-win-x64.zip). Only the host needs this download. It includes the .NET runtime. See the [preview release notes and checksum](https://github.com/Koipioy/koipioy-expidition-33-coop/releases/tag/remoteplay-v0.1.0-preview.1) for testing status.
+3. Extract the ZIP into a separate folder outside the game's `~mods` folder. Open that folder in PowerShell and follow [Start the server](#start-the-server).
+
+<details>
+<summary>Optional — build the server from source</summary>
+
+To build the executable yourself, install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), download **Code → Download ZIP** from this repository's `main` branch and extract it. Open PowerShell in the folder containing `Expedition33Coop.slnx` and run the following command. This builds only the companion, so you can skip the Unreal Engine steps below.
 
 ```powershell
 dotnet publish RemotePlay/RemotePlay.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
 ```
 
 Find `RemotePlay.exe` in `RemotePlay\bin\Release\net10.0\win-x64\publish\`.
+
+</details>
 
 ### Start the server
 
