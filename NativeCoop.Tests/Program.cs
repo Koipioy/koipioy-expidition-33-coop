@@ -173,6 +173,11 @@ lua.DoString("""
     assert(sync.correct(f,battle))
     assert(boss.stats.CurrentHP==530.5 and hero.stats.CurrentHP==120 and hero.stats.CurrentAP==4.5)
     assert(boss.stats.CurrentInitiative==4.25)
+    local dummy={hp=0,ap=0,turn=0,initiative=0,stats={}}
+    f.actors['Dummy_C.-1.None']=dummy
+    assert(sync.correct(f,battle..' Dummy_C.-1.None:0:1:0:99'))
+    assert(next(dummy.stats)==nil)
+    assert(not sync.correct(f,battle))
     local actor,pc={},{}
     function actor:K2_SetActorLocationAndRotation(pos, rot) self.pos=pos self.rot=rot end
     function pc:SetControlRotation(aim) self.aim=aim end
@@ -184,6 +189,7 @@ lua.DoString("""
     assert(actor.pos.X==50 and actor.rot.Yaw==45 and pc.aim.Yaw==46)
     """);
 Check(true, "Lua transform, HP and AP correction with mock actors, atomic validation");
+Check(true, "zero-HP dummy participates in roster matching without stat writes");
 
 foreach (var role in new[] { "host", "join" })
 {
@@ -235,6 +241,13 @@ foreach (var role in new[] { "host", "join" })
     Check(Snapshot().Action == new State.BattleAction("act", "Lune_C.1.Lune", "Lightning_C", 2),
         $"{role} captures a stable skill identifier and rejects a previous hit in Lua");
     vm.DoString("""
+        pc.AC_jRPG_BattleManager.CurrentTurn_CanChooseAction=true
+        actor.CurrentActionEffectNumber=3
+        tick()
+        """);
+    Check(Snapshot().Action == new State.BattleAction("act", "Lune_C.1.Lune", "Lightning_C", 3),
+        $"{role} active skill takes priority over a lingering action selection flag");
+    vm.DoString("""
         actor.BattleSpotIndex=-1
         actor.IsTurnActive=0
         stats.CharacterHardcodedName=fname("Party Member")
@@ -257,7 +270,7 @@ foreach (var role in new[] { "host", "join" })
         tick()
         """);
     Check(Snapshot().Action!.Owner == "Lune_C.1.Party_x20Member", $"{role} recovers when actor properties become valid again");
-    vm.DoString("keys[8]() assert(line=='15 idle 15\\n')");
+    vm.DoString("keys[8]() assert(line=='16 idle 16\\n')");
     Check(true, $"{role} F8 disarms immediately");
 }
 

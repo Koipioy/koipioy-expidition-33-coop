@@ -27,11 +27,14 @@ end
 -- Compare stable class/asset names, never transient UObject addresses across PCs.
 local function actionKey(active, owner)
     if not active then return "wait:-:-:0" end
-    if flag(manager.CurrentTurn_CanChooseAction) then return "choose:" .. owner .. ":-:0" end
     local skill = active.CurrentBattleSkill
     local label = "-"
+    -- CanChooseAction can stay true while an ally's attack is resolving.
+    -- An actual skill on the actor is stronger evidence than the manager flag.
     if valid(skill) then
         label = token((name(skill):gsub("_C_%d+$", "_C")))
+    elseif flag(manager.CurrentTurn_CanChooseAction) then
+        return "choose:" .. owner .. ":-:0"
     end
     return "act:" .. owner .. ":" .. label .. ":" .. active.CurrentActionEffectNumber
 end
@@ -55,8 +58,7 @@ local function battle(world, map)
             if not valid(stats) then
                 return nil, class .. " missing AC_jRPG_CharacterStats"
             end
-            -- BattleSpotIndex is a signed IntProperty. It is an identity component,
-            -- never an array offset. Require an exact, unique key even for negative slots.
+            -- The dummy actor has slot -1. Use it only as part of a unique identity.
             if type(index) ~= "number" or index % 1 ~= 0 or index < -2147483648 or index > 2147483647 then
                 return nil, class .. " invalid BattleSpotIndex (" .. type(index) .. ")"
             end

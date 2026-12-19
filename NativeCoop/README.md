@@ -123,4 +123,8 @@ dotnet run --project NativeCoop.Tests -c Release
 dotnet publish NativeCoop -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o .local\publish
 ```
 
-Tests use loopback TLS, simulated devices and Lua fixtures. They do not attach virtual devices or touch game saves. The Steam test verified loader startup, the F8 standby guard and the F9 class report. The first live battle reached the actor reader and paused on a property check. The revised reader accepts signed slots and reports the specific field if it pauses. Live exploration, combat, physical controller routing and two separate PCs still need playtesting.
+Tests use loopback TLS, simulated devices and Lua fixtures. They do not attach virtual devices or touch game saves.
+
+On Steam build 23765773 with co-op v0.9.6, a single-PC test captured exploration coordinates, the transition into battle, multiple turn owners, HP, AP, initiative and KOs. A dummy character used slot `-1`. The bridge matches it by identity and leaves zero-HP rows untouched. Two local companion processes also compared recorded exploration and battle frames over loopback TLS.
+
+The game sometimes left the action selection flag on through damage events. The bridge now prefers a reported skill over that flag. This change still needs a live skill and hit timing test. Replaying one machine's samples does not verify independent game simulations, movement correction, controller routing or network play on two PCs.

@@ -68,11 +68,13 @@ function Sync.correct(frame, data)
     for id in pairs(frame.actors) do if not changes[id] then return false end end
     for id, change in pairs(changes) do
         local actor = frame.actors[id]
-        -- Never synthesize death or revival. Both games must run their own transition.
-        if math.abs(actor.hp-change.hp) > 0.00001 then actor.stats.CurrentHP = change.hp end
-        if math.abs(actor.ap-change.ap) > 0.00001 then actor.stats.CurrentAP = change.ap end
-        if math.abs(actor.initiative-change.initiative) > 0.001 then
-            actor.stats.CurrentInitiative = change.initiative
+        -- A zero-HP row can be a dummy or an actor waiting for the game to handle a KO.
+        if actor.hp > 0 then
+            if math.abs(actor.hp-change.hp) > 0.00001 then actor.stats.CurrentHP = change.hp end
+            if math.abs(actor.ap-change.ap) > 0.00001 then actor.stats.CurrentAP = change.ap end
+            if math.abs(actor.initiative-change.initiative) > 0.001 then
+                actor.stats.CurrentInitiative = change.initiative
+            end
         end
     end
     return true
