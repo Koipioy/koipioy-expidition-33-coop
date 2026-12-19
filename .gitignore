@@ -5,3 +5,5 @@ bin
 obj
 .idea
 JsonAsAsset
+/.local/
+/dist/

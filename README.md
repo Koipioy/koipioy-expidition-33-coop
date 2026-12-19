@@ -9,6 +9,10 @@ For those who come after, with your friends!
 - During battles each player will control their own character, including having to parry and chose actions.
 - During exploration, player 1 will have control by default, but any player can take over by pressing START (useful for leveling and choosing equipment for your own characters)
 
+## Two locally rendered copies (experimental)
+
+[NativeCoop](NativeCoop/README.md) connects two Windows game installations on a private network. Both players run the game, the local co-op mod and a companion. It mirrors controllers and reconciles selected exploration and battle state. It requires matching checkpoints and can desynchronize. Use disposable saves for testing.
+
 ## Installation
 
 The host needs the game and the [local co-op mod](https://github.com/Kouzukii/expedition33-coop/releases). Extract the mod archive into `Expedition 33\Sandfall\Content\Paks\~mods`. Create the `~mods` folder if needed. Check that local co-op works before setting up remote play.
