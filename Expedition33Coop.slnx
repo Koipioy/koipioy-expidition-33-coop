@@ -4,6 +4,8 @@
   </Configurations>
   <Project Path="Expedition33Coop.csproj" />
   <Project Path="RemotePlay/RemotePlay.csproj" />
+  <Project Path="NativeCoop/NativeCoop.csproj" />
+  <Project Path="NativeCoop.Tests/NativeCoop.Tests.csproj" />
   <Project Path="ue-hook-blueprints/ue-hook-blueprints/ue-hook-blueprints.csproj" />
   <Project Path="ue-hook-blueprints/UAssetAPI/UAssetAPI/UAssetAPI.csproj" />
 </Solution>
