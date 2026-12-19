@@ -9,16 +9,61 @@ For those who come after, with your friends!
 - During battles each player will control their own character, including having to parry and chose actions.
 - During exploration, player 1 will have control by default, but any player can take over by pressing START (useful for leveling and choosing equipment for your own characters)
 
-### Playing with friends remotely
-
-The optional [Remote Play companion](RemotePlay/README.md) lets one Windows host run the mod while up to two friends join in their browsers. The host shares the game window and each guest gets a separate Xbox controller slot. Only the host needs the game and the mod.
-
-You can still use [RemotePlayWhatever](https://github.com/m4dEngi/RemotePlayWhatever) for Steam Remote Play Together.
-
 ## Installation
 
-Download the latest release and unzip it in the game folder under `..\Expedition 33\Sandfall\Content\Paks\~mods`. 
-If the `~mods` folder does not exist, create it.
+The host needs the game and the [local co-op mod](https://github.com/Kouzukii/expedition33-coop/releases). Extract the mod archive into `Expedition 33\Sandfall\Content\Paks\~mods`. Create the `~mods` folder if needed. Check that local co-op works before setting up remote play.
+
+## Playing with friends remotely
+
+One Windows host runs the game and keeps the save. Up to two friends watch the same game window in their browsers and control players 2 and 3 with separate gamepads. **Joining a friend's game?** Skip to [Join as a guest](#join-as-a-guest).
+
+### Host setup
+
+1. Use Windows x64 and a current Chrome or Edge browser. The [Remote Play server](RemotePlay/Program.cs) uses [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) to create virtual Xbox controllers. The driver project is retired. If you choose to install it, use the official signed release.
+2. If you already have `RemotePlay.exe`, extract its ZIP into a separate folder and skip to [Start the server](#start-the-server). Keep the server outside the game's `~mods` folder.
+3. To build the executable from this repository, install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), download **Code → Download ZIP** from this repository's `main` branch and extract it. Open PowerShell in the folder containing `Expedition33Coop.slnx` and run the following command. This builds only the companion, so you can skip the Unreal Engine steps below.
+
+```powershell
+dotnet publish RemotePlay/RemotePlay.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+```
+
+Find `RemotePlay.exe` in `RemotePlay\bin\Release\net10.0\win-x64\publish\`.
+
+### Start the server
+
+Remote guests need a reachable HTTPS address. This example uses [Tailscale Serve](https://tailscale.com/kb/1312/serve). If you already have a trusted certificate or HTTPS proxy, see [other connection options](RemotePlay/README.md#connection-options).
+
+1. Install [Tailscale](https://tailscale.com/download) on the host and each guest device. Sign in and grant each guest access to the host through your private Tailscale network.
+2. On the host, open PowerShell and run the following command. Follow any prompts to enable HTTPS. Leave this window open.
+
+```powershell
+tailscale serve http://127.0.0.1:3333
+```
+
+3. Connect the host's controller first, leaving Xbox controller slots 2 and 3 free. For keyboard play, the server reserves slot 1. Open a **second PowerShell window** in the folder containing `RemotePlay.exe`. Replace the example URL below with the HTTPS address printed by Tailscale Serve.
+
+```powershell
+.\RemotePlay.exe --public-url https://game-pc.example.ts.net
+```
+
+4. Wait for **XInput players 2 and 3 ready**. Keep the server running and launch the modded game in windowed or borderless mode.
+5. Open the **private host link** printed by the server on the host PC. Select **Share game window**, choose only the game, and enable audio in the browser picker if available.
+6. Click **Copy invite** next to Player 2 or Player 3. Send each player their own complete link privately. **Never share the host link.** Only invite trusted friends because the virtual controllers can affect other applications. Keep the host tab open and return focus to the game.
+
+### Join as a guest
+
+1. Connect a standard gamepad and make sure you can reach the host's private network. You do not need the game, mod, server or .NET.
+2. Open the invitation from the host in desktop Chrome or Edge. Click **Join session** and press a controller button. Keep the tab focused while playing.
+3. When the status reads **Live**, click **Unmute** for audio or **Full screen** to play. Press **START** to take over exploration. If you disconnect or refresh, reopen the original invitation.
+
+### End a session or troubleshoot
+
+- **Finish playing** — The host clicks **Stop sharing**, then presses **Ctrl+C** in each PowerShell window. Stopping the server revokes all invites.
+- **Guests cannot open the page** — Check Tailscale access and both PowerShell windows. An invite starting with `http://127.0.0.1` only works on the host PC. Restart with the HTTPS address and copy fresh invites.
+- **Stuck on Linking video** — WebRTC needs a media connection in addition to HTTPS. See [STUN and TURN setup](RemotePlay/README.md#webrtc-connectivity-and-tuning). If the video stutters, try the 720p 30 fps preset.
+- **Controller missing** — Press a button with the guest tab focused. On the host, run `joy.cpl` to check each virtual pad. Close conflicting controller remappers and restart the companion before launching the game.
+
+For local testing without a driver, see [simulation mode](RemotePlay/README.md#build-and-test). [RemotePlayWhatever](https://github.com/m4dEngi/RemotePlayWhatever) is also available for Steam Remote Play Together.
 
 ## Issues
 
