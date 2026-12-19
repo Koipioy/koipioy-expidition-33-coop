@@ -1,0 +1,47 @@
+name: Package Remote Play
+on:
+  push:
+    tags: ['remoteplay-v*']
+
+permissions:
+  contents: write
+
+jobs:
+  windows-host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d # v5.0.0
+        with:
+          dotnet-version: '10.0.405'
+      - name: Publish Windows x64 host and bundle notices
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#remoteplay-v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
+          dotnet publish RemotePlay/RemotePlay.csproj -c Release -r win-x64 --self-contained true \
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version="$version" -o dist
+          mkdir -p dist/licenses
+          cp RemotePlay/README.md dist/
+          cp LICENSE dist/licenses/project.txt
+          cp RemotePlay/ViGEm-LICENSE.txt dist/licenses/
+          for system in netcore aspnetcore; do
+            runtime="${NUGET_PACKAGES:-$HOME/.nuget/packages}/microsoft.$system.app.runtime.win-x64/10.0.16"
+            cp "$runtime/THIRD-PARTY-NOTICES.TXT" "dist/licenses/$system-notices.txt"
+            cp "$runtime"/LICENSE.* "dist/licenses/$system-license.txt"
+          done
+          cd dist
+          asset=Expedition33-RemotePlay-win-x64.zip
+          zip -q "$asset" RemotePlay.exe README.md licenses/*.txt
+          unzip -t "$asset"
+          sha256sum "$asset" | tee "$asset.sha256"
+      - name: Attach to the existing draft for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true
+          gh release upload "$GITHUB_REF_NAME" dist/*.zip dist/*.zip.sha256
