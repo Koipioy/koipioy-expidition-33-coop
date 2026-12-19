@@ -4,22 +4,30 @@ For those who come after, with your friends!
 
 ![](./docs/header_s.jpg)
 
-## How it works
+## Choose your setup
 
-- During battles each player will control their own character, including having to parry and chose actions.
-- During exploration, player 1 will have control by default, but any player can take over by pressing START (useful for leveling and choosing equipment for your own characters)
+| How you play | Who runs the game | Instructions |
+| --- | --- | --- |
+| Original local co-op | Everyone shares one PC and one save | [Install the original mod](#installation) |
+| Browser Remote Play | One host runs the game. Up to two guests open a browser link. | [Host or join Remote Play](#playing-with-friends-remotely) |
+| **NativeCoop v2** (experimental) | Two Windows PCs each run the game and the original mod with separate test saves. | [Host with the overlay ZIP](NativeCoop/START-HERE.md#host-a-game) · [Join with the overlay ZIP](NativeCoop/START-HERE.md#join-a-game) · [Manual setup](NativeCoop/README.md) |
 
-## Two locally rendered copies (experimental)
+**Received an `e33-v2/…` invitation?** If your package contains `Overlay.ps1`, follow the [overlay guest steps](NativeCoop/START-HERE.md#join-a-game). For a manual installation, use the [manual guest guide](NativeCoop/JOIN.md). The browser download below is for Remote Play.
 
-[NativeCoop](NativeCoop/README.md) connects two Windows game installations on a private network. Both players run the game, the local co-op mod and a companion. It mirrors controllers and reconciles selected exploration and battle state. It requires matching checkpoints and can desynchronize. Use disposable saves for testing.
+## Original local co-op
 
-## Installation
+### How it works
 
-The host needs the game and the [local co-op mod](https://github.com/Kouzukii/expedition33-coop/releases). Extract the mod archive into `Expedition 33\Sandfall\Content\Paks\~mods`. Create the `~mods` folder if needed. Check that local co-op works before setting up remote play.
+- In battle, each player chooses actions and parries for their assigned character.
+- During exploration, player 1 leads by default. Any player can press **START** to take over, including to level up or change equipment.
+
+### Installation
+
+Install the [original local co-op mod](https://github.com/Kouzukii/expedition33-coop/releases) on each PC that runs the game. Extract the mod archive into `Expedition 33\Sandfall\Content\Paks\~mods`. Create the `~mods` folder if needed. Test local co-op in the game. For play on one PC, setup is complete.
 
 ## Playing with friends remotely
 
-One Windows host runs the game and keeps the save. Up to two friends watch the same game window in their browsers and control players 2 and 3 with separate gamepads. **Joining a friend's game?** Skip to [Join as a guest](#join-as-a-guest).
+**Browser Remote Play** lets one Windows host run the game and keep the save. Up to two friends watch the same game window in their browsers and control players 2 and 3 with separate gamepads. **Joining with a browser link?** Skip to [Join as a guest](#join-as-a-guest).
 
 ### Host setup
 
@@ -86,6 +94,8 @@ The mod is still in the very early stages, if you experience any issues, please 
   - Can also be slightly mitigated by moving the mouse after the held action failed
 
 ## For Developers
+
+The steps below build the original local mod. The [NativeCoop companion](NativeCoop/README.md#build-and-test-from-the-repository-root) and [Remote Play server](RemotePlay/README.md#build-and-test) each have their own build instructions.
 
 ### Building
 
